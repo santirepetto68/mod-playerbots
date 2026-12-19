@@ -5,6 +5,7 @@
  */
 
 #include "AcceptInvitationAction.h"
+#include "Config.h"
 #include "Event.h"
 #include "ObjectAccessor.h"
 #include "PlayerbotAIConfig.h"
@@ -12,6 +13,60 @@
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "WorldPacket.h"
+
+#include <algorithm>
+#include <ctime>
+
+// splitmix64 finalizer: a fixed integer mix, so the same input gives the same answer on every
+// build and after every restart.
+static uint64 MixInvitationBits(uint64 x)
+{
+    x += 0x9E3779B97F4A7C15ULL;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+    return x ^ (x >> 31);
+}
+
+// Whether a bot accepts an invitation from one inviter at a given time. Nothing is stored: the
+// answer depends only on the two GUIDs and on the period the time falls in, so asking again
+// within the period gives the same answer. Each bot's periods start at its own offset, so all
+// bots do not change their answer at the same moment.
+static bool AcceptsInvitationInPeriod(uint32 botGuid, uint32 inviterGuid, uint64 now, uint32 chance,
+                                      uint64 periodSeconds)
+{
+    if (chance >= 100)
+        return true;
+
+    if (chance == 0)
+        return false;
+
+    uint64 const botSeed = MixInvitationBits(botGuid);
+    uint64 const period = (now + botSeed % periodSeconds) / periodSeconds;
+    uint64 const roll = MixInvitationBits(MixInvitationBits(botSeed ^ inviterGuid) ^ period);
+    return roll % 100 < chance;
+}
+
+// Playerbots.GroupInvitationAcceptChance applies to a random bot invited by a real player whose
+// account is at player level. Bots inviting bots, altbots and GM accounts are not affected.
+static bool RandomBotAcceptsInvitation(Player* bot, Player* inviter)
+{
+    int32 const chance =
+        std::clamp(sConfigMgr->GetOption<int32>("Playerbots.GroupInvitationAcceptChance", 100, false), 0, 100);
+    if (chance >= 100)
+        return true;
+
+    if (!sRandomPlayerbotMgr.IsRandomBot(bot) || !IsRealPlayer(inviter))
+        return true;
+
+    if (inviter->GetSession()->GetSecurity() > SEC_PLAYER)
+        return true;
+
+    int32 const periodMinutes =
+        std::max(1, sConfigMgr->GetOption<int32>("Playerbots.GroupInvitationAcceptChancePeriod", 60, false));
+
+    return AcceptsInvitationInPeriod(bot->GetGUID().GetCounter(), inviter->GetGUID().GetCounter(),
+                                     uint64(time(nullptr)), uint32(chance), uint64(periodMinutes) * 60);
+}
 
 bool AcceptInvitationAction::Execute(Event /*event*/)
 {
@@ -22,7 +77,8 @@ bool AcceptInvitationAction::Execute(Event /*event*/)
     if (!inviter)
         return false;
 
-    if (!botAI->GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, false, inviter))
+    if (!botAI->GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, false, inviter) ||
+        !RandomBotAcceptsInvitation(bot, inviter))
     {
         WorldPacket data(SMSG_GROUP_DECLINE, 10);
         data << bot->GetName();

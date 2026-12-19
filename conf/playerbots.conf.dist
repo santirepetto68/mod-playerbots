@@ -160,6 +160,19 @@ Playerbots.AddClassRandomCharacter = 0
 # Default: 1 (accept based on level)
 Playerbots.GroupInvitationPermission = 1
 
+# Chance, in percent (0-100), that a random bot accepts a party invitation from a real player.
+# It is checked only for an invitation the bot would otherwise accept. Bots added by command,
+# altbots, bots inviting bots and GM accounts are not affected. A bot keeps the same answer for
+# the same inviter for one period (see below). A refused invitation is declined like any other.
+# 100 accepts every invitation; 0 refuses every invitation the chance applies to.
+# Default: 100 (always accept)
+Playerbots.GroupInvitationAcceptChance = 100
+
+# Length, in minutes, of the period during which a bot gives the same answer to the same inviter
+# (minimum 1). Each bot's period starts at its own offset.
+# Default: 60
+Playerbots.GroupInvitationAcceptChancePeriod = 60
+
 # Keep altbots in the party even when the master leaves
 # 0 = disabled (default behavior)
 # 1 = enabled (prevents bots from automatically leaving the group)
